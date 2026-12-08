@@ -131,6 +131,15 @@
 
 
 
+
+  /* IMAGE GAME PIECES */
+  .slot-reel { padding: 6px; }
+  .slot-img { width: 62px; height: 62px; border-radius: 12px; display: block; object-fit: cover; }
+  .jk-img { width: 60px; height: 60px; border-radius: 12px; display: block; object-fit: cover; }
+  .jk-img-big { width: 86px; height: 86px; border-radius: 16px; object-fit: cover; }
+  .goal-img { width: 38px; height: 38px; border-radius: 10px; object-fit: cover; vertical-align: middle; }
+  .prize-img-big { width: 110px; height: 110px; border-radius: 18px; object-fit: cover; box-shadow: 0 0 26px rgba(45,212,191,.45); }
+  .prize-img-sm { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; vertical-align: middle; }
   /* MASCOT */
   .game-mascot { width: 78px; height: 78px; border-radius: 50%; object-fit: cover; border: 3px solid #2dd4bf; margin-bottom: 8px; animation: mascotBounce 1.15s ease-in-out infinite; box-shadow: 0 6px 22px rgba(45,212,191,.35); }
   @keyframes mascotBounce { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-8px) rotate(2deg); } }
@@ -695,6 +704,8 @@ function showLotteryAmida(ui, onNext, winnerName) {
 
   const canvas = document.getElementById('lottery-canvas');
   const ctx = canvas.getContext('2d');
+  const mascotImg = new Image(); mascotImg.src = 'mascot.webp';
+  const PRIZE_IMG = { '🚬': 'prize-tabako.webp', '🥦': 'prize-broccoli.webp', '✒️': 'prize-pen.webp' };
 
   function draw(highlightPath) {
     ctx.clearRect(0, 0, W, H);
@@ -796,10 +807,25 @@ function showLotteryAmida(ui, onNext, winnerName) {
         if (t < 1) requestAnimationFrame(frame);
         else {
           playThud();
-          goalsEl.querySelectorAll('.amida-goal').forEach((el, gi) => {
-            el.textContent = gi === finalGoal ? (isWin ? '🎊' : '✕') : (gi === winGoal && !isWin ? '🎊' : '✕');
+          // ゴール公開（画像で表示）
+          goalsEl.querySelectorAll('div').forEach((el, gi) => {
+            el.innerHTML = '<img class="prize-img-sm" src="' + PRIZE_IMG[goals[gi]] + '" alt="">';
           });
-          setTimeout(() => onResult(isWin), 500);
+          const prize = goals[col];
+          const prizeLabel = prize === '🚬' ? 'タバコ' : prize === '🥦' ? 'ブロッコリー' : 'ペン';
+          const gameLabel = window._lastGameType === 'slot' ? 'スロット' : window._lastGameType === 'amida' ? 'あみだ' : window._lastGameType === 'wheel' ? 'ルーレット' : window._lastGameType === 'janken' ? 'ジャンケン' : '';
+          pushWin({ date: new Date().toISOString(), name: winnerName, prize, prizeLabel, game: gameLabel });
+          setTimeout(() => {
+            playWinFanfare(false);
+            launchWinEffects(false);
+            ui.area.innerHTML = '';
+            ui.result.innerHTML = '<img class="prize-img-big" src="' + PRIZE_IMG[prize] + '" alt="">';
+            ui.sub.innerHTML = '<div style="color:#2dd4bf;font-size:18px;font-weight:700;margin-bottom:8px;">' + prizeLabel + '</div>'
+              + '<div style="color:#2dd4bf;font-size:13px;margin-bottom:8px;">' + nowStr() + '</div>'
+              + '<div style="color:#7fa3ad;font-size:12px;">スクショを撮ってね 📸</div>';
+            document.querySelectorAll('.game-overlay button').forEach(b => { b.disabled = false; });
+            showNextBtn(onNext);
+          }, 800);
         }
       }
       requestAnimationFrame(frame);
@@ -1007,19 +1033,26 @@ function _launchGameInner(type, won, name, onDone) {
 // ── スロット ──
 function launchSlot(won, onResult) {
   const ui = getUI();
-  const finalEmoji = won ? '7️⃣' : SLOT_EMOJIS[Math.floor(Math.random() * SLOT_EMOJIS.length)];
+  const SYMS = ['seven','coin','star','gem'];
+  const symSrc = k => 'sym-' + k + '.webp';
+  const finalSym = won ? 'seven' : ['coin','star','gem'][Math.floor(Math.random() * 3)];
   ui.nextBtn.classList.add('hidden');
   ui.area.innerHTML = '<div class="slot-machine">'
-    + '<div class="slot-reel spinning" id="sr0">🎰</div>'
-    + '<div class="slot-reel spinning" id="sr1">🎰</div>'
-    + '<div class="slot-reel spinning" id="sr2">🎰</div>'
+    + SYMS.slice(0,3).map((_,i) => '<div class="slot-reel spinning" id="sr' + i + '"><img class="slot-img" id="si' + i + '" src="' + symSrc(SYMS[i % SYMS.length]) + '" alt=""></div>').join('')
     + '</div>';
   ui.sub.textContent = 'タイミングを見てSTOP！';
   ui.actionBtn.textContent = 'STOP';
   ui.actionBtn.classList.remove('hidden');
 
-  // 回転中のカチカチ音
-  const tickTimer = setInterval(() => playTick(900 + Math.random()*500), 95);
+  // 回転中は絵柄が高速で切り替わる＋カチカチ音
+  const spinning = new Set([0,1,2]);
+  const spinTimer = setInterval(() => {
+    spinning.forEach(i => {
+      const img = document.getElementById('si' + i);
+      if (img) img.src = symSrc(SYMS[Math.floor(Math.random() * SYMS.length)]);
+    });
+    playTick(900 + Math.random() * 500);
+  }, 80);
 
   let stopped = false;
   ui.actionBtn.onclick = () => {
@@ -1028,22 +1061,25 @@ function launchSlot(won, onResult) {
     ui.actionBtn.disabled = true;
     ui.sub.textContent = '';
 
-    const stopReel = (id, emoji, delay, cb) => setTimeout(() => {
-      const r = document.getElementById(id);
-      if (r) { r.classList.remove('spinning'); r.classList.add('stopping'); r.textContent = emoji; playThud(); }
+    const stopReel = (idx, sym, delay, cb) => setTimeout(() => {
+      spinning.delete(idx);
+      const r = document.getElementById('sr' + idx);
+      const img = document.getElementById('si' + idx);
+      if (img) img.src = symSrc(sym);
+      if (r) { r.classList.remove('spinning'); r.classList.add('stopping'); }
+      playThud();
       if (cb) cb();
     }, delay);
 
-    stopReel('sr0', '7️⃣', 100);
-    stopReel('sr1', '7️⃣', 650, () => {
-      // ラスト1つはタメを作る
+    stopReel(0, 'seven', 100);
+    stopReel(1, 'seven', 650, () => {
       const r2 = document.getElementById('sr2');
       if (r2) r2.classList.add('tension');
       ui.sub.textContent = won ? 'あと1つ…' : '';
       playTick(1500);
     });
-    stopReel('sr2', finalEmoji, 1650, () => {
-      clearInterval(tickTimer);
+    stopReel(2, finalSym, 1650, () => {
+      clearInterval(spinTimer);
       const r2 = document.getElementById('sr2');
       if (r2) r2.classList.remove('tension');
       ui.actionBtn.disabled = false;
@@ -1195,19 +1231,54 @@ function launchAmida(won, onResult) {
       }
       const isWin = won;
 
-      let step = 0;
-      const timer = setInterval(() => {
-        step++;
-        draw(path.slice(0, step+1));
-        if (step >= path.length-1) {
-          clearInterval(timer);
+      // 経路をなめらかに移動（マスコットがたどる・段ごとに音）
+      const pts2 = path;
+      const segs2 = [];
+      let totalLen2 = 0;
+      for (let i2 = 0; i2 < pts2.length - 1; i2++) {
+        const len2 = Math.hypot(pts2[i2+1].x - pts2[i2].x, pts2[i2+1].y - pts2[i2].y);
+        segs2.push(len2); totalLen2 += len2;
+      }
+      const DUR2 = Math.max(900, totalLen2 * 3.2);
+      const startT2 = performance.now();
+      let lastRow2 = 0;
+      function frame2(now) {
+        const t = Math.min((now - startT2) / DUR2, 1);
+        let dist = totalLen2 * t, pos = pts2[0], drawn = [pts2[0]];
+        for (let i2 = 0; i2 < segs2.length; i2++) {
+          if (dist >= segs2[i2]) { drawn.push(pts2[i2+1]); dist -= segs2[i2]; pos = pts2[i2+1]; }
+          else {
+            const r = segs2[i2] === 0 ? 0 : dist / segs2[i2];
+            pos = { x: pts2[i2].x + (pts2[i2+1].x - pts2[i2].x) * r, y: pts2[i2].y + (pts2[i2+1].y - pts2[i2].y) * r };
+            drawn.push(pos); break;
+          }
+        }
+        const rowIdx = Math.floor(pos.y / rowH);
+        if (rowIdx > lastRow2) { lastRow2 = rowIdx; playTick(700 + rowIdx * 90); }
+        draw(drawn);
+        ctx.save();
+        ctx.shadowColor = '#2dd4bf'; ctx.shadowBlur = 14;
+        ctx.fillStyle = '#5eead4';
+        ctx.beginPath(); ctx.arc(pos.x, pos.y, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        if (mascotImg.complete && mascotImg.naturalWidth) {
+          ctx.save();
+          ctx.beginPath(); ctx.arc(pos.x, pos.y - 14, 13, 0, Math.PI * 2); ctx.clip();
+          ctx.drawImage(mascotImg, pos.x - 13, pos.y - 27, 26, 26);
+          ctx.restore();
+          ctx.beginPath(); ctx.arc(pos.x, pos.y - 14, 13, 0, Math.PI * 2);
+          ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.stroke();
+        }
+        if (t < 1) requestAnimationFrame(frame2);
+        else {
           // ゴール公開
           goalsEl.querySelectorAll('.amida-goal').forEach((el, gi) => {
-            el.textContent = gi === finalGoal ? (isWin ? '🎊' : '✕') : (gi === winGoal && !isWin ? '🎊' : '✕');
+            el.innerHTML = '<img class="goal-img" src="' + ((gi === finalGoal ? isWin : (gi === winGoal && !isWin)) ? 'goal-win.webp' : 'goal-lose.webp') + '" alt="">';
           });
           setTimeout(() => onResult(isWin), 500);
         }
-      }, 80);
+      }
+      requestAnimationFrame(frame2);
     };
     btnsEl.appendChild(btn);
   }
@@ -1307,11 +1378,12 @@ function launchJanken(won, onResult) {
   ui.actionBtn.classList.add('hidden');
   ui.nextBtn.classList.add('hidden');
   const hands=['✊','✌️','🖐️'], names=['グー','チョキ','パー'];
+  const handImgs=['hand-rock.webp','hand-scissors.webp','hand-paper.webp'];
   ui.area.innerHTML = `
     <div>
       <div style="text-align:center;font-size:12px;color:#7fa3ad;letter-spacing:2px;margin-bottom:16px;">あなたの手を選んで</div>
       <div class="janken-choices">
-        ${hands.map((h,i)=>`<button class="janken-btn" id="jk-${i}">${h}</button>`).join('')}
+        ${hands.map((h,i)=>`<button class="janken-btn" id="jk-${i}"><img class="jk-img" src="${handImgs[i]}" alt="${names[i]}"></button>`).join('')}
       </div>
       <div style="display:flex;justify-content:space-around;margin-top:4px;">
         ${names.map(n=>`<div style="width:80px;text-align:center;font-size:11px;color:#7fa3ad;">${n}</div>`).join('')}
@@ -1330,7 +1402,7 @@ function launchJanken(won, onResult) {
         // じゃん・けん・ぽん の掛け声リズムで両手が揺れてから公開
         ui.area.innerHTML=`
           <div style="display:flex;justify-content:center;gap:32px;align-items:center;">
-            <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><div style="font-size:56px;" class="jk-shake">✊</div></div>
+            <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><span class="jk-shake"><img class="jk-img-big" src="hand-rock.webp" alt=""></span></div>
             <div style="font-size:20px;color:#2a4a66;">VS</div>
             <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><div style="font-size:56px;" class="jk-shake">✊</div></div>
           </div>`;
@@ -1342,9 +1414,9 @@ function launchJanken(won, onResult) {
         playThud();
         ui.area.innerHTML=`
           <div style="display:flex;justify-content:center;gap:32px;align-items:center;">
-            <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><div style="font-size:56px;">${hands[playerIdx]}</div></div>
+            <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><img class="jk-img-big" src="${handImgs[playerIdx]}" alt=""></div>
             <div style="font-size:20px;color:#2a4a66;">VS</div>
-            <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><div style="font-size:56px;">${hands[cpuIdx]}</div></div>
+            <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><img class="jk-img-big" src="${handImgs[cpuIdx]}" alt=""></div>
           </div>`;
         setTimeout(()=>{
           const isWin = won;
