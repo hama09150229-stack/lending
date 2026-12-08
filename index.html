@@ -130,6 +130,14 @@
 
 
 
+
+  /* MASCOT */
+  .game-mascot { width: 78px; height: 78px; border-radius: 50%; object-fit: cover; border: 3px solid #2dd4bf; margin-bottom: 8px; animation: mascotBounce 1.15s ease-in-out infinite; box-shadow: 0 6px 22px rgba(45,212,191,.35); }
+  @keyframes mascotBounce { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-8px) rotate(2deg); } }
+  .mascot-jump { animation: mascotJump .5s ease-in-out infinite alternate; }
+  @keyframes mascotJump { from { transform: translateY(0) scale(1); } to { transform: translateY(-14px) scale(1.05); } }
+  .jackpot-img { width: 150px; height: 150px; border-radius: 24px; object-fit: cover; border: 3px solid #ffd166; box-shadow: 0 0 34px rgba(255,209,102,.5); animation: jackpotIn .5s cubic-bezier(.2,2.6,.4,1) both; }
+  .cpu-avatar { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; border: 2px solid #2dd4bf; margin-bottom: 6px; }
   /* JACKPOT TEXT */
   .jackpot-wrap { text-align: center; padding: 26px 0 8px; }
   .jackpot-text { font-size: 58px; font-weight: 900; letter-spacing: 2px; color: #ffd166; text-shadow: 0 0 18px rgba(255,209,102,.65), 0 4px 0 #b8860b, 0 8px 24px rgba(0,0,0,.6); }
@@ -326,6 +334,7 @@
 
 <!-- GAME OVERLAY -->
 <div class="game-overlay hidden" id="game-overlay">
+  <img class="game-mascot" id="game-mascot" src="mascot.webp" alt="">
   <div class="game-title" id="game-title">GAME</div>
   <div id="game-remaining" style="font-size:12px;color:#2dd4bf;min-height:16px;"></div>
   <div id="game-area"></div>
@@ -602,7 +611,8 @@ function showWinResult(name, onNext) {
   ui.result.textContent = '';
   ui.sub.textContent = '';
   const chars = '大当たり！！'.split('');
-  ui.area.innerHTML = '<div class="jackpot-wrap"><div class="jackpot-text">'
+  const gm2 = document.getElementById('game-mascot'); if (gm2) { gm2.src = 'mascot-win.webp'; gm2.classList.add('mascot-jump'); }
+  ui.area.innerHTML = '<div class="jackpot-wrap"><img class="jackpot-img" src="mascot-win.webp" alt=""><div class="jackpot-text">'
     + chars.map((c,i) => '<span class="jackpot-char" style="animation-delay:' + (i*0.1) + 's">' + c + '</span>').join('')
     + '</div></div>';
   setTimeout(() => { const box = document.querySelector('.game-box'); if (box) { box.classList.remove('impact'); void box.offsetWidth; box.classList.add('impact'); } playBoom(); }, 420);
@@ -769,12 +779,20 @@ function showLotteryAmida(ui, onNext, winnerName) {
         const rowIdx = Math.floor(pos.y / rowH);
         if (rowIdx > lastRowIdx) { lastRowIdx = rowIdx; playTick(700 + rowIdx * 90); }
         draw(drawn);
-        // 光る点
+        // 光る点 → マスコットが線をたどる
         ctx.save();
         ctx.shadowColor = '#2dd4bf'; ctx.shadowBlur = 14;
         ctx.fillStyle = '#5eead4';
         ctx.beginPath(); ctx.arc(pos.x, pos.y, 6, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
+        if (mascotImg.complete && mascotImg.naturalWidth) {
+          ctx.save();
+          ctx.beginPath(); ctx.arc(pos.x, pos.y - 14, 13, 0, Math.PI * 2); ctx.clip();
+          ctx.drawImage(mascotImg, pos.x - 13, pos.y - 27, 26, 26);
+          ctx.restore();
+          ctx.beginPath(); ctx.arc(pos.x, pos.y - 14, 13, 0, Math.PI * 2);
+          ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.stroke();
+        }
         if (t < 1) requestAnimationFrame(frame);
         else {
           playThud();
@@ -1106,6 +1124,7 @@ function launchAmida(won, onResult) {
 
   const canvas = document.getElementById('amida-canvas');
   const ctx = canvas.getContext('2d');
+  const mascotImg = new Image(); mascotImg.src = 'mascot.webp';
 
   function draw(highlightPath) {
     ctx.clearRect(0, 0, W, H);
@@ -1313,7 +1332,7 @@ function launchJanken(won, onResult) {
           <div style="display:flex;justify-content:center;gap:32px;align-items:center;">
             <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><div style="font-size:56px;" class="jk-shake">✊</div></div>
             <div style="font-size:20px;color:#2a4a66;">VS</div>
-            <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><div style="font-size:56px;" class="jk-shake">✊</div></div>
+            <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><div style="font-size:56px;" class="jk-shake">✊</div></div>
           </div>`;
         ui.sub.textContent='じゃん…';
         playTick(700);
@@ -1325,7 +1344,7 @@ function launchJanken(won, onResult) {
           <div style="display:flex;justify-content:center;gap:32px;align-items:center;">
             <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><div style="font-size:56px;">${hands[playerIdx]}</div></div>
             <div style="font-size:20px;color:#2a4a66;">VS</div>
-            <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><div style="font-size:56px;">${hands[cpuIdx]}</div></div>
+            <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><div style="font-size:56px;">${hands[cpuIdx]}</div></div>
           </div>`;
         setTimeout(()=>{
           const isWin = won;
