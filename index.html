@@ -337,8 +337,10 @@ let PRIZE_BROCCOLI = 0.3;
 let PRIZE_PEN = 0.1;
 
 // ── GAS ──
-function dedupePeople(list){ if(!Array.isArray(list)) return list; const byId=new Map(); list.forEach(p=>{ if(!p) return; const k=String(p.id!==undefined&&p.id!==''?p.id:p.name); byId.set(k,p); }); return [...byId.values()]; }
-async function fetchData() { const r=await fetch(`${GAS_URL}?action=getAll`); cache=dedupePeople(await r.json()); }
+function dedupePeople(list){ if(!Array.isArray(list)) return list; const byId=new Map(); list.forEach(p=>{ if(!p) return; const k=String(p.id!==undefined&&p.id!==''?p.id:p.name); if(!byId.has(k)) byId.set(k,p); }); return [...byId.values()]; }
+async function fetchData() { const r=await fetch(`${GAS_URL}?action=getAll`); cache=dedupePeople(await r.json());
+  // 金額は「金額変更の履歴」の最新afterに必ず合わせる
+  try { const hr=await fetch(`${GAS_URL}?action=getHistory`); const hist=await hr.json(); if(Array.isArray(hist)){ historyCache=hist; const latest={}; hist.forEach(h=>{ if(!latest[h.name]||h.date>latest[h.name].date) latest[h.name]=h; }); cache.forEach(p=>{ if(latest[p.name]) p.amount=Number(latest[p.name].after)||0; }); } } catch(_){} }
 async function fetchHistory() { const r=await fetch(`${GAS_URL}?action=getHistory`); historyCache=await r.json(); }
 async function fetchLogins() { const r=await fetch(`${GAS_URL}?action=getLogins`); loginCache=await r.json(); }
 async function fetchWins() { const r=await fetch(`${GAS_URL}?action=getWins`); winCache=await r.json(); }
