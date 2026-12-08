@@ -135,6 +135,13 @@
 
 
   .hl-squeeze { position: relative; width: 92px; height: 128px; touch-action: none; cursor: grab; }
+
+  .hl-squeeze { perspective: 600px; }
+  .hl-card3d { position: relative; width: 92px; height: 128px; transform-style: preserve-3d; will-change: transform; }
+  .hl-card3d .hl-face, .hl-card3d .hl-backcard { position: absolute; inset: 0; border-radius: 12px; overflow: hidden; }
+  .hl-card3d .hl-backcard { background: repeating-linear-gradient(45deg, #122539 0 10px, #0e1a2b 10px 20px); border: 3px solid #2dd4bf; box-shadow: 0 10px 26px rgba(0,0,0,.5); will-change: clip-path, filter; z-index: 2; }
+  .hl-card3d .hl-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+
   .hl-squeeze .hl-face { position: absolute; inset: 0; }
   .hl-squeeze .hl-backcard { position: absolute; inset: 0; border-radius: 12px; background: repeating-linear-gradient(45deg, #122539 0 10px, #0e1a2b 10px 20px); border: 3px solid #2dd4bf; box-shadow: 0 10px 26px rgba(0,0,0,.5); will-change: transform, opacity; }
   .hl-squeeze.tremble { animation: jkShake .1s linear infinite alternate; }
@@ -161,6 +168,14 @@
   .dice.zoom { transform: scale(2.15); box-shadow: 0 0 44px rgba(45,212,191,.8); z-index: 8; position: relative; }
   .dice.stop-bounce { animation: reelStop .38s cubic-bezier(.2,2.2,.4,1) both; }
   .role-banner { font-size: 30px; font-weight: 900; color: #ffd166; text-align: center; letter-spacing: 3px; animation: winPop .6s cubic-bezier(.2,2.4,.4,1) both; text-shadow: 0 0 22px rgba(255,209,102,.6); min-height: 40px; }
+
+  .dice.tip { animation: diceTip .5s ease both; }
+  @keyframes diceTip { 0% { transform: rotate(0); } 40% { transform: rotate(-18deg) translateY(-8px); } 100% { transform: rotate(9deg); } }
+  .morph-flip { animation: hlFlip .45s ease; }
+  .rainbow-burst { position: absolute; inset: -35%; border-radius: 50%; background: conic-gradient(#ff5f6d,#ffc371,#f9f871,#6dff8a,#5fc9ff,#b98aff,#ff5f6d); opacity: .55; filter: blur(10px); animation: spinRB 2.2s linear infinite; pointer-events: none; z-index: 0; }
+  @keyframes spinRB { to { transform: rotate(360deg); } }
+  .cc-black { position: absolute; inset: -8px; background: #000; opacity: 0; transition: opacity .22s ease; z-index: 6; border-radius: 12px; pointer-events: none; }
+  .goal-shake { animation: jkShake .09s linear 6 alternate; display: inline-block; }
   /* IMAGE GAME PIECES */
   .slot-reel { padding: 6px; }
   .slot-img { width: 62px; height: 62px; border-radius: 12px; display: block; object-fit: cover; }
@@ -939,41 +954,64 @@ function launchHighLow(won, onResult) {
     const next = pool[Math.floor(Math.random() * pool.length)];
     const nextSuit = randSuit();
     const isCorrect = (choice === 'high' && next > cur) || (choice === 'low' && next < cur);
+    // 偽演出：絞りの途中で見える数字が、開き切ると変わる
+    let fakeH = 'none', decoyRank = null;
+    if (!isCorrect && Math.random() < 0.35) fakeH = 'nearwin';
+    else if (isCorrect && streak >= 2 && Math.random() < 0.25) fakeH = 'revive';
+    if (fakeH === 'nearwin') decoyRank = choice === 'high' ? Math.max(...highSide) : Math.min(...lowSide);
+    if (fakeH === 'revive') decoyRank = choice === 'high' ? Math.min(...lowSide) : Math.max(...highSide);
 
     // ── 絞りステージ ──
     const need = streak >= 2 ? 360 : 180; // 3枚目は長く絞る
     const nextEl = document.getElementById('hl-next');
-    nextEl.innerHTML = '<div class="hl-squeeze" id="hl-sq"><div class="hl-face">' + cardHTML(next, nextSuit) + '</div><div class="hl-backcard" id="hl-back"></div></div>';
+    const faceHTML = fakeH === 'none' ? cardHTML(next, nextSuit)
+      : '<div style="position:relative;width:92px;height:128px;">' + cardHTML(next, nextSuit)
+        + '<div id="hl-decoy" style="position:absolute;inset:0;">' + cardHTML(decoyRank, randSuit()) + '</div></div>';
+    nextEl.innerHTML = '<div class="hl-squeeze" id="hl-sq"><div class="hl-card3d" id="hl-card3d"><div class="hl-face">' + faceHTML + '</div><div class="hl-shade" id="hl-shade"></div><div class="hl-backcard" id="hl-back"></div></div></div>';
     const sqUI = document.getElementById('hl-squeeze-ui');
     sqUI.innerHTML = '<div style="text-align:center;color:#ffd166;font-size:13px;font-weight:700;">カードをなぞって絞れ！（縦・横・斜めOK）</div><div class="hl-progress"><div id="hl-bar"></div></div>';
     ui.sub.textContent = streak >= 2 ? '運命の1枚…ゆっくり絞れ' : '絞ってめくれ！';
     const sq = document.getElementById('hl-sq');
     const back = document.getElementById('hl-back');
+    const card3d = document.getElementById('hl-card3d');
+    const shade = document.getElementById('hl-shade');
     const bar = document.getElementById('hl-bar');
     let progress = 0, dragging = false, startX = 0, startY = 0, baseProgress = 0, downTime = 0, lastTickBand = 0, done = false;
+    let lastAngle = -Math.PI / 2;
 
     function applyProgress() {
-      // ドラッグ方向に裏カードがずれてめくれていく
-      const ang = lastAngle;
-      const dx = Math.cos(ang) * progress * 105;
-      const dy = Math.sin(ang) * progress * 105;
-      back.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + (progress * 24 * (dx >= 0 ? 1 : -1)) + 'deg)';
-      back.style.opacity = String(1 - progress * 0.55);
+      // 絞っているカード自体の裏面が、ドラッグ方向へ少しずつめくれて表面が見える
+      const nx = Math.cos(lastAngle), ny = Math.sin(lastAngle);
+      const rx = Math.max(0, nx) * progress * 100, lx = Math.max(0, -nx) * progress * 100;
+      const dn = Math.max(0, ny) * progress * 100, up = Math.max(0, -ny) * progress * 100;
+      back.style.clipPath = 'inset(' + up + '% ' + rx + '% ' + dn + '% ' + lx + '%)';
+      back.style.filter = 'brightness(' + (1 + progress * 0.35) + ')';
+      // めくれ際の影（見えている表面側に付ける）
+      shade.style.clipPath = 'inset(' + (ny < 0 ? 100 - up : 0) + '% ' + (nx < 0 ? 100 - lx : 0) + '% ' + (ny > 0 ? 100 - dn : 0) + '% ' + (nx > 0 ? 100 - rx : 0) + '%)';
+      shade.style.background = 'linear-gradient(' + (lastAngle * 180 / Math.PI + 90) + 'deg, rgba(0,0,0,0) 55%, rgba(0,0,0,.5) 100%)';
+      // カード自体がしなる傾き
+      card3d.style.transform = 'rotateY(' + (nx * progress * 26) + 'deg) rotateX(' + (-ny * progress * 26) + 'deg)';
+      // 偽カードは絞りの後半で薄れて本物の数字に変わる
+      const decoy = document.getElementById('hl-decoy');
+      if (decoy) decoy.style.opacity = progress <= 0.55 ? '1' : String(Math.max(0, 1 - (progress - 0.55) / 0.4));
       bar.style.width = (progress * 100) + '%';
       const band = Math.floor(progress * 6);
       if (band > lastTickBand) { lastTickBand = band; playTick(500 + band * 130); if (streak >= 2 && band >= 3) playThud(); }
       if (streak >= 2 && progress > 0.55 && progress < 0.97) sq.classList.add('tremble'); else sq.classList.remove('tremble');
     }
-    let lastAngle = -Math.PI / 2;
     function complete() {
       if (done) return;
       done = true;
       sq.classList.remove('tremble');
-      back.style.transition = 'transform .3s ease-in, opacity .3s ease-in';
-      back.style.transform = 'translate(' + (Math.cos(lastAngle) * 190) + 'px,' + (Math.sin(lastAngle) * 190) + 'px) rotate(38deg)';
-      back.style.opacity = '0';
+      back.style.transition = 'clip-path .28s ease-in, filter .28s ease-in';
+      const nx = Math.cos(lastAngle), ny = Math.sin(lastAngle);
+      const rx = Math.max(0, nx) * 100, lx = Math.max(0, -nx) * 100;
+      const dn = Math.max(0, ny) * 100, up = Math.max(0, -ny) * 100;
+      back.style.clipPath = 'inset(' + up + '% ' + rx + '% ' + dn + '% ' + lx + '%)';
+      card3d.style.transition = 'transform .28s ease';
+      card3d.style.transform = 'rotateY(0deg) rotateX(0deg)';
       playThud();
-      setTimeout(() => judge(), 330);
+      setTimeout(() => judge(), 300);
     }
     function judge() {
       sqUI.innerHTML = '';
@@ -1040,7 +1078,14 @@ function launchChinchiro(won, onResult) {
     if (Math.random() < 0.5) { finalDice = [1,2,3]; role = 'ヒフミ'; }
     else { const combos = [[1,3,5],[2,4,6],[1,4,6],[2,3,6],[1,3,4],[2,5,6]]; finalDice = combos[Math.floor(Math.random() * combos.length)]; role = '役なし'; }
   }
-  const shuffled = [...finalDice].sort(() => Math.random() - 0.5);
+  // 偽演出の決定
+  const fakeC = won ? (Math.random() < 0.25 ? 'revive' : 'none') : (Math.random() < 0.3 ? 'nearwin' : 'none');
+  let displayDice = [...finalDice];
+  const winDice = [...finalDice];
+  if (fakeC === 'nearwin') { const combos = [[2,2,5],[3,3,1],[5,5,2],[6,6,4],[4,4,1]]; displayDice = combos[Math.floor(Math.random() * combos.length)]; finalDice = displayDice; role = '役なし'; }
+  if (fakeC === 'revive') { displayDice = Math.random() < 0.5 ? [1,3,5] : [2,4,6]; }
+  const shuffled = [...displayDice].sort(() => Math.random() - 0.5);
+  const winShuffled = [...winDice].sort(() => Math.random() - 0.5);
   const PIPS = { 1: [4], 2: [0,8], 3: [0,4,8], 4: [0,2,6,8], 5: [0,2,4,6,8], 6: [0,2,3,5,6,8] };
   function diceHTML(v) {
     let cells = '';
@@ -1048,10 +1093,15 @@ function launchChinchiro(won, onResult) {
     return cells;
   }
   ui.area.innerHTML = '<div style="width:100%;max-width:320px;">'
+    + '<div style="background:#122539;border:1px solid #2a4a66;border-radius:10px;padding:8px 10px;font-size:12px;color:#cfe8e4;line-height:1.9;">'
+    + '<div><img src="prize-tabako.webp" style="width:20px;height:20px;object-fit:cover;border-radius:5px;vertical-align:-5px;"> <b>ピンゾロ</b>（1・1・1）→ タバコ</div>'
+    + '<div><img src="prize-broccoli.webp" style="width:20px;height:20px;object-fit:cover;border-radius:5px;vertical-align:-5px;"> <b>ゾロ目</b>（同じ目×3）→ ブロッコリー</div>'
+    + '<div><img src="prize-pen.webp" style="width:20px;height:20px;object-fit:cover;border-radius:5px;vertical-align:-5px;"> <b>シゴロ</b>（4・5・6）→ ペン</div></div>'
     + '<div class="role-banner" id="cc-role" style="min-height:40px;"></div>'
-    + '<div style="display:flex;justify-content:center;gap:14px;margin:16px 0;" id="cc-dice">'
+    + '<div id="cc-stage" style="position:relative;">'
+    + '<div style="display:flex;justify-content:center;gap:14px;margin:16px 0;position:relative;z-index:1;" id="cc-dice">'
     + [0,1,2].map(i => '<div class="dice rolling" id="cc-d' + i + '">' + diceHTML(1 + Math.floor(Math.random() * 6)) + '</div>').join('')
-    + '</div>'
+    + '</div><div id="cc-burst"></div><div class="cc-black" id="cc-black"></div></div>'
     + '<div style="text-align:center;color:#7fa3ad;font-size:12px;" id="cc-sub">サイコロを振った！</div></div>';
   ui.sub.textContent = '役が出れば景品ゲット';
 
@@ -1081,14 +1131,51 @@ function launchChinchiro(won, onResult) {
         if (interval < 620) slowTimer = setTimeout(slowCycle, interval);
         else {
           clearInterval(cyclers[2]);
-          last.innerHTML = diceHTML(shuffled[2]);
+          last.innerHTML = diceHTML(fakeC === 'nearwin' ? displayDice[0] : shuffled[2]);
           last.classList.remove('rolling');
           playBoom();
           setTimeout(() => {
             last.classList.remove('zoom');
             last.classList.add('stop-bounce');
             const roleEl = document.getElementById('cc-role');
-            if (won) {
+            if (fakeC === 'nearwin') {
+              roleEl.textContent = '揃うか…！？';
+              document.getElementById('cc-sub').textContent = 'あと1つ…';
+              setTimeout(() => {
+                last.classList.add('tip');
+                last.innerHTML = diceHTML(shuffled[2]);
+                playTick(280);
+                roleEl.textContent = '役なし';
+                roleEl.style.color = '#7fa3ad';
+                roleEl.style.textShadow = 'none';
+                document.getElementById('cc-sub').textContent = 'コロンと転がった…';
+                setTimeout(() => onResult(false), 850);
+              }, 800);
+            } else if (fakeC === 'revive') {
+              roleEl.textContent = '役なし';
+              roleEl.style.color = '#7fa3ad';
+              roleEl.style.textShadow = 'none';
+              document.getElementById('cc-sub').textContent = '残念…';
+              setTimeout(() => {
+                // 一瞬、真っ暗・無音
+                document.getElementById('cc-black').style.opacity = '1';
+                setTimeout(() => {
+                  // 虹色の光と一緒に大逆転
+                  diceEls.forEach((el, i) => { el.innerHTML = diceHTML(winShuffled[i]); el.classList.add('stop-bounce'); });
+                  document.getElementById('cc-burst').innerHTML = '<div class="rainbow-burst"></div>';
+                  document.getElementById('cc-black').style.opacity = '0';
+                  playBoom();
+                  playWinFanfare(true);
+                  launchWinEffects(false);
+                  roleEl.textContent = dp.role;
+                  roleEl.style.color = '#ffd166';
+                  roleEl.style.textShadow = '0 0 22px rgba(255,209,102,.6)';
+                  window._directPrize = dp;
+                  document.getElementById('cc-sub').textContent = '大逆転！！';
+                  setTimeout(() => onResult(true), 1150);
+                }, 950);
+              }, 850);
+            } else if (won) {
               roleEl.textContent = dp.role;
               window._directPrize = dp;
               playWinFanfare(false);
@@ -1302,61 +1389,87 @@ function _launchGameInner(type, won, name, onDone) {
 // ── スロット ──
 function launchSlot(won, onResult) {
   const ui = getUI();
-  const SYMS = ['seven','coin','star','gem'];
-  const symSrc = k => 'sym-' + k + '.webp';
-  const finalSym = won ? 'seven' : ['coin','star','gem'][Math.floor(Math.random() * 3)];
+  ui.actionBtn.classList.add('hidden');
   ui.nextBtn.classList.add('hidden');
-  ui.area.innerHTML = '<div class="slot-machine">'
-    + SYMS.slice(0,3).map((_,i) => '<div class="slot-reel spinning" id="sr' + i + '"><img class="slot-img" id="si' + i + '" src="' + symSrc(SYMS[i % SYMS.length]) + '" alt=""></div>').join('')
+  const SYMS = ['sym-seven.webp','sym-coin.webp','sym-star.webp','sym-gem.webp'];
+  // 最終絵柄を先に決める（当たりは7揃い／ハズレはニアミス多め）
+  const fake = won ? (Math.random() < 0.2 ? 'revive' : 'none') : (Math.random() < 0.3 ? 'nearwin' : 'none');
+  let finals;
+  if (won) finals = [0,0,0];
+  else if (fake === 'nearwin') finals = [0,0,1 + Math.floor(Math.random() * 3)];
+  else {
+    const losePatterns = [[0,0,1],[0,0,2],[1,1,0],[2,2,3],[0,1,2],[1,2,0],[3,0,3],[2,0,2]];
+    finals = losePatterns[Math.floor(Math.random() * losePatterns.length)];
+  }
+  ui.area.innerHTML = '<div style="display:flex;gap:12px;justify-content:center;">'
+    + [0,1,2].map(i => '<div style="text-align:center;"><div class="slot-cell" id="sr' + i + '"><img class="slot-img" id="sri' + i + '" src="' + SYMS[0] + '" alt=""></div>'
+      + '<button class="hl-btn" id="sstop' + i + '" style="margin-top:10px;padding:10px 0;font-size:14px;">STOP</button></div>').join('')
     + '</div>';
-  ui.sub.textContent = 'タイミングを見てSTOP！';
-  ui.actionBtn.textContent = 'STOP';
-  ui.actionBtn.classList.remove('hidden');
-
-  // 回転中は絵柄が高速で切り替わる＋カチカチ音
-  const spinning = new Set([0,1,2]);
-  const spinTimer = setInterval(() => {
-    spinning.forEach(i => {
-      const img = document.getElementById('si' + i);
-      if (img) img.src = symSrc(SYMS[Math.floor(Math.random() * SYMS.length)]);
-    });
-    playTick(900 + Math.random() * 500);
-  }, 80);
-
-  let stopped = false;
-  ui.actionBtn.onclick = () => {
-    if (stopped) return;
-    stopped = true;
-    ui.actionBtn.disabled = true;
-    ui.sub.textContent = '';
-
-    const stopReel = (idx, sym, delay, cb) => setTimeout(() => {
-      spinning.delete(idx);
-      const r = document.getElementById('sr' + idx);
-      const img = document.getElementById('si' + idx);
-      if (img) img.src = symSrc(sym);
-      if (r) { r.classList.remove('spinning'); r.classList.add('stopping'); }
+  ui.sub.textContent = '好きなタイミングで止めろ！';
+  const stopped = [false, false, false];
+  const intervals = [0,1,2].map(i => setInterval(() => {
+    document.getElementById('sri' + i).src = SYMS[Math.floor(Math.random() * SYMS.length)];
+    if (i === 0) playTick(1200 + Math.random() * 600);
+  }, 80));
+  let finished = false;
+  function checkFinish() {
+    if (!stopped.every(x => x) || finished) return;
+    finished = true;
+    setTimeout(() => {
+      if (won) { ui.sub.textContent = ''; onResult(true); }
+      else {
+        ui.sub.textContent = '残念…あと少し！';
+        document.querySelectorAll('.slot-cell').forEach(c => c.style.filter = 'grayscale(0.6) brightness(0.75)');
+        setTimeout(() => onResult(false), 700);
+      }
+    }, 550);
+  }
+  function stopReel(i) {
+    if (stopped[i] || finished) return;
+    stopped[i] = true;
+    clearInterval(intervals[i]);
+    const img = document.getElementById('sri' + i);
+    const btn = document.getElementById('sstop' + i);
+    btn.disabled = true; btn.style.opacity = '.35';
+    // 偽演出：3つ目だけ見せ方を裏切る
+    if (i === 2 && fake === 'nearwin') {
+      img.src = SYMS[0]; // 7で止まったように見せる
+      img.parentElement.classList.add('reel-stop');
+      playThud(); playWinFanfare(false);
+      ui.sub.textContent = '揃った！？';
+      setTimeout(() => {
+        img.src = SYMS[finals[2]]; // 1コマ滑って外れる
+        img.parentElement.classList.add('goal-shake');
+        playTick(300);
+        ui.sub.textContent = '滑った…！';
+        checkFinish();
+      }, 650);
+      return;
+    }
+    if (i === 2 && fake === 'revive') {
+      img.src = SYMS[2]; // 星で止まって外れたように見せる
+      img.parentElement.classList.add('reel-stop');
       playThud();
-      if (cb) cb();
-    }, delay);
-
-    stopReel(0, 'seven', 100);
-    stopReel(1, 'seven', 650, () => {
-      const r2 = document.getElementById('sr2');
-      if (r2) r2.classList.add('tension');
-      ui.sub.textContent = won ? 'あと1つ…' : '';
-      playTick(1500);
-    });
-    stopReel(2, finalSym, 1650, () => {
-      clearInterval(spinTimer);
-      const r2 = document.getElementById('sr2');
-      if (r2) r2.classList.remove('tension');
-      ui.actionBtn.disabled = false;
-      ui.actionBtn.classList.add('hidden');
-      if (won) document.querySelectorAll('.slot-reel').forEach(el => el.classList.add('win-reel'));
-      setTimeout(() => onResult(won), 1000);
-    });
-  };
+      ui.sub.textContent = 'ああ…外れた';
+      setTimeout(() => {
+        img.src = SYMS[0]; // カクッと滑って7に変わる
+        img.parentElement.classList.remove('reel-stop'); void img.offsetWidth; img.parentElement.classList.add('reel-stop');
+        playWinFanfare(false);
+        ui.sub.textContent = '滑って揃った！！';
+        checkFinish();
+      }, 700);
+      return;
+    }
+    img.src = SYMS[finals[i]];
+    img.parentElement.classList.add('reel-stop');
+    playThud();
+    checkFinish();
+  }
+  [0,1,2].forEach(i => {
+    document.getElementById('sstop' + i).onclick = () => stopReel(i);
+    document.getElementById('sr' + i).onclick = () => stopReel(i);
+    setTimeout(() => stopReel(i), 10000 + i * 400); // 放置しても自動で止まる
+  });
 }
 
 // ── あみだくじ ──
@@ -1540,11 +1653,33 @@ function launchAmida(won, onResult) {
         }
         if (t < 1) requestAnimationFrame(frame2);
         else {
-          // ゴール公開
-          goalsEl.querySelectorAll('.amida-goal').forEach((el, gi) => {
-            el.innerHTML = '<img class="goal-img" src="' + ((gi === finalGoal ? isWin : (gi === winGoal && !isWin)) ? 'goal-win.webp' : 'goal-lose.webp') + '" alt="">';
-          });
-          setTimeout(() => onResult(isWin), 500);
+          // ゴール公開（偽演出あり）
+          const setGoal = (gi, w) => { const el = goalsEl.querySelectorAll('.amida-goal')[gi]; if (el) el.innerHTML = '<img class="goal-img" src="' + (w ? 'goal-win.webp' : 'goal-lose.webp') + '" alt="">'; };
+          const revealAll = (finalW) => { goalsEl.querySelectorAll('.amida-goal').forEach((el, gi) => { setGoal(gi, gi === finalGoal ? finalW : (gi === winGoal && !isWin)); }); };
+          const fakeA = isWin ? (Math.random() < 0.2 ? 'revive' : 'none') : (Math.random() < 0.3 ? 'nearwin' : 'none');
+          if (fakeA === 'nearwin') {
+            revealAll(true);
+            playWinFanfare(false);
+            ui.sub.textContent = '当たり！？';
+            setTimeout(() => {
+              const el = goalsEl.querySelectorAll('.amida-goal')[finalGoal];
+              el.classList.add('goal-shake');
+              setGoal(finalGoal, false);
+              ui.sub.textContent = '割れた…ハズレだ';
+              setTimeout(() => onResult(false), 650);
+            }, 850);
+          } else if (fakeA === 'revive') {
+            revealAll(false);
+            ui.sub.textContent = 'ハズレ…';
+            setTimeout(() => {
+              const el = goalsEl.querySelectorAll('.amida-goal')[finalGoal];
+              el.classList.add('goal-shake');
+              setTimeout(() => { setGoal(finalGoal, true); playWinFanfare(false); ui.sub.textContent = '中から当たりが出た！'; setTimeout(() => onResult(true), 750); }, 260);
+            }, 900);
+          } else {
+            revealAll(isWin);
+            setTimeout(() => onResult(isWin), 500);
+          }
         }
       }
       requestAnimationFrame(frame2);
@@ -1609,7 +1744,8 @@ function launchWheel(won, onResult) {
     ui.actionBtn.disabled=true;
     cancelAnimationFrame(animId);
 
-    const targetSeg = won ? WIN_SEG : Math.floor(Math.random()*(SEGS-1));
+    const fakeW = won ? (Math.random() < 0.2 ? 'revive' : 'none') : (Math.random() < 0.3 ? 'nearwin' : 'none');
+    const targetSeg = fakeW === 'nearwin' ? WIN_SEG : fakeW === 'revive' ? (WIN_SEG + 1) % SEGS : won ? WIN_SEG : Math.floor(Math.random()*(SEGS-1));
     const targetAngle = -(targetSeg*segAngle+segAngle/2)-Math.PI/2;
     const current=angle%(Math.PI*2);
     let diff=(targetAngle%(Math.PI*2))-current;
@@ -1633,7 +1769,21 @@ function launchWheel(won, onResult) {
         const blinkTimer = setInterval(() => {
           colors[WIN_SEG] = (blinks % 2 === 0) ? '#2dd4bf' : baseFill;
           drawWheel(); blinks++;
-          if (blinks >= 6) { clearInterval(blinkTimer); colors[WIN_SEG] = baseFill; drawWheel(); onResult(won); }
+          if (blinks >= 6) {
+            clearInterval(blinkTimer); colors[WIN_SEG] = baseFill; drawWheel();
+            if (fakeW === 'none') { onResult(won); return; }
+            // 偽演出：止まった後に1マスだけゆっくりずれる
+            ui.sub.textContent = fakeW === 'nearwin' ? 'あれ…？' : 'おや…？';
+            const creepFrom = angle, creepTo = angle + (fakeW === 'nearwin' ? segAngle : -segAngle);
+            const cStart = performance.now();
+            (function creep(now) {
+              const ct = Math.min((now - cStart) / 850, 1);
+              angle = creepFrom + (creepTo - creepFrom) * (ct * ct);
+              drawWheel();
+              if (ct < 1) requestAnimationFrame(creep);
+              else { playThud(); ui.sub.textContent = fakeW === 'nearwin' ? 'ずれた…外れだ' : '当たりに吸い寄せられた！'; if (fakeW === 'revive') playWinFanfare(false); setTimeout(() => onResult(won), 650); }
+            })(cStart);
+          }
         }, 130);
       }
     }
@@ -1667,7 +1817,10 @@ function launchJanken(won, onResult) {
         // グー(0)>チョキ(1), チョキ(1)>パー(2), パー(2)>グー(0)
         // プレイヤーが勝つ = CPUはプレイヤーに負ける手 = (playerIdx+1)%3
         // CPUが勝つ = (playerIdx+2)%3
-        const cpuIdx = won ? (playerIdx+1)%3 : (Math.random()<0.5 ? (playerIdx+2)%3 : playerIdx);
+        let cpuIdx = won ? (playerIdx+1)%3 : (Math.random()<0.5 ? (playerIdx+2)%3 : playerIdx);
+        const fakeJ = won ? (Math.random() < 0.2 ? 'revive' : 'none') : (Math.random() < 0.3 ? 'nearwin' : 'none');
+        if (fakeJ === 'nearwin') cpuIdx = (playerIdx+2)%3; // 最終的にはCPU勝ち
+        const stageCpu = fakeJ === 'nearwin' ? (playerIdx+1)%3 : fakeJ === 'revive' ? (playerIdx+2)%3 : cpuIdx;
         // じゃん・けん・ぽん の掛け声リズムで両手が揺れてから公開
         ui.area.innerHTML=`
           <div style="display:flex;justify-content:center;gap:32px;align-items:center;">
@@ -1685,17 +1838,30 @@ function launchJanken(won, onResult) {
           <div style="display:flex;justify-content:center;gap:32px;align-items:center;">
             <div style="text-align:center;"><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">あなた</div><img class="jk-img-big" src="${handImgs[playerIdx]}" alt=""></div>
             <div style="font-size:20px;color:#2a4a66;">VS</div>
-            <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><img class="jk-img-big" src="${handImgs[cpuIdx]}" alt=""></div>
+            <div style="text-align:center;"><img class="cpu-avatar" src="cpu.webp" alt=""><div style="font-size:11px;color:#7fa3ad;margin-bottom:8px;">CPU</div><img class="jk-img-big" id="jk-cpu-img" src="${handImgs[stageCpu]}" alt=""></div>
           </div>`;
         setTimeout(()=>{
           const isWin = won;
-          if (!isWin && playerIdx===cpuIdx) {
-            ui.result.className='game-result lose';
-            ui.result.textContent='あいこ';
-            showNextBtn(()=>onResult(false));
-          } else {
-            onResult(isWin);
-          }
+          const judge = () => {
+            if (!isWin && playerIdx===cpuIdx) {
+              ui.result.className='game-result lose';
+              ui.result.textContent='あいこ';
+              showNextBtn(()=>onResult(false));
+            } else {
+              onResult(isWin);
+            }
+          };
+          if (fakeJ === 'none') { judge(); return; }
+          // 偽演出：先に逆の結果を見せてからCPUの手が変わる
+          if (fakeJ === 'nearwin') { ui.result.className = 'game-result win'; ui.result.textContent = '勝ち！'; playWinFanfare(false); }
+          else { ui.result.className = 'game-result lose'; ui.result.textContent = '負け…'; }
+          setTimeout(() => {
+            ui.result.textContent = '';
+            const img = document.getElementById('jk-cpu-img');
+            if (img) { img.classList.add('morph-flip'); img.classList.add('goal-shake'); setTimeout(() => { img.src = handImgs[cpuIdx]; }, 210); }
+            ui.sub.textContent = fakeJ === 'nearwin' ? '手が…変わった！？' : '手が崩れて変わった！';
+            setTimeout(judge, 620);
+          }, 700);
         },600);
       },800);
     };
