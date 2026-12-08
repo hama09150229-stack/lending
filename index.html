@@ -127,6 +127,19 @@
   @keyframes tickerScroll { 0% { transform: translateX(100vw); } 100% { transform: translateX(-100%); } }
   .ticker-item { font-size: 11px; color: #2dd4bf; margin-right: 48px; letter-spacing: 0.5px; }
 
+
+  /* WIN EFFECTS */
+  .confetti-wrap { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+  .confetti-piece { position: absolute; top: -4vh; border-radius: 2px; animation: confettiFall linear forwards; }
+  @keyframes confettiFall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 90% { opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0; } }
+  .win-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4; }
+  .win-flash.go { animation: winFlashAnim 0.5s ease-out 2; }
+  @keyframes winFlashAnim { 0% { opacity: 0; } 30% { opacity: 0.55; } 100% { opacity: 0; } }
+  .win-big { animation: winPop 0.7s cubic-bezier(.2,2.4,.4,1) both, winGlow 0.9s ease-in-out 0.7s infinite alternate; }
+  @keyframes winPop { 0% { transform: scale(0.2); } 100% { transform: scale(1.25); } }
+  @keyframes winGlow { from { text-shadow: 0 0 12px #2dd4bf88; } to { text-shadow: 0 0 34px #2dd4bf, 0 0 60px #5eead4aa; } }
+  .star-burst { position: absolute; font-size: 22px; pointer-events: none; z-index: 6; animation: starFly 0.9s ease-out forwards; }
+  @keyframes starFly { 0% { transform: translate(0,0) scale(0.4); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(1.3); opacity: 0; } }
   .toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); background: #2dd4bf; color: #0e1a2b; padding: 10px 22px; border-radius: 20px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 0.2s; white-space: nowrap; z-index: 999; }
   .toast.show { opacity: 1; }
   .win-badge { display: inline-block; background: #2dd4bf; color: #0e1a2b; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }
@@ -403,6 +416,58 @@ function goTop() { document.querySelectorAll('.screen').forEach(s=>s.classList.r
 function formatDate(s) { const d=new Date(s); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
 function nowStr() { const d=new Date(); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
 
+
+// ── 当たり演出（音＋紙吹雪）──
+let _audioCtx = null;
+function unlockAudioCtx(){ try{ if(!_audioCtx) _audioCtx = new (window.AudioContext||window.webkitAudioContext)(); if(_audioCtx.state==='suspended') _audioCtx.resume(); }catch(_){} }
+function playWinFanfare(big){
+  unlockAudioCtx(); if(!_audioCtx) return;
+  try{
+    const ctx=_audioCtx, t0=ctx.currentTime+0.02;
+    const notes = big ? [523.25,659.25,783.99,1046.5,783.99,1046.5,1318.5] : [523.25,659.25,783.99,1046.5];
+    notes.forEach((f,i)=>{
+      const o=ctx.createOscillator(), g=ctx.createGain();
+      o.type='square'; o.frequency.value=f;
+      const st=t0+i*0.11, en=st+0.22;
+      g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(0.16,st+0.02); g.gain.exponentialRampToValueAtTime(0.0001,en);
+      o.connect(g); g.connect(ctx.destination); o.start(st); o.stop(en+0.05);
+    });
+    const endT=t0+notes.length*0.11;
+    [523.25,659.25,783.99,1046.5].forEach(f=>{
+      const o=ctx.createOscillator(), g=ctx.createGain();
+      o.type='triangle'; o.frequency.value=f;
+      g.gain.setValueAtTime(0.0001,endT); g.gain.exponentialRampToValueAtTime(0.12,endT+0.03); g.gain.exponentialRampToValueAtTime(0.0001,endT+(big?0.9:0.5));
+      o.connect(g); g.connect(ctx.destination); o.start(endT); o.stop(endT+1);
+    });
+  }catch(_){}
+}
+function launchWinEffects(big){
+  const overlay=document.getElementById('game-overlay'); if(!overlay) return;
+  let flash=overlay.querySelector('.win-flash');
+  if(!flash){ flash=document.createElement('div'); flash.className='win-flash'; overlay.appendChild(flash); }
+  flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go');
+  let wrap=overlay.querySelector('.confetti-wrap');
+  if(wrap) wrap.remove();
+  wrap=document.createElement('div'); wrap.className='confetti-wrap'; overlay.appendChild(wrap);
+  const colors=['#2dd4bf','#5eead4','#ffffff','#ffd166','#ff7b9c'];
+  const n = big?90:40;
+  for(let i=0;i<n;i++){
+    const d=document.createElement('div'); d.className='confetti-piece';
+    const sz=6+Math.random()*8;
+    d.style.cssText='left:'+(Math.random()*100)+'%;width:'+sz+'px;height:'+(sz*0.5)+'px;background:'+colors[i%colors.length]+';animation-duration:'+(1.6+Math.random()*1.8)+'s;animation-delay:'+(Math.random()*0.5)+'s;';
+    wrap.appendChild(d);
+  }
+  for(let i=0;i<(big?14:6);i++){
+    const st=document.createElement('div'); st.className='star-burst'; st.textContent='⭐';
+    st.style.left='50%'; st.style.top='38%';
+    st.style.setProperty('--dx', ((Math.random()-0.5)*320)+'px');
+    st.style.setProperty('--dy', ((Math.random()-0.5)*320)+'px');
+    wrap.appendChild(st);
+  }
+  setTimeout(()=>{ if(wrap) wrap.remove(); }, 4200);
+  try{ if(navigator.vibrate) navigator.vibrate(big?[120,60,200,60,300]:[100,50,150]); }catch(_){}
+}
+
 // ── ざわ ──
 function showZawa(duration, flash, onDone) {
   const overlay = document.getElementById('zawa-overlay');
@@ -514,8 +579,10 @@ function showWinResult(name, onNext) {
     bgm.pause(); bgm.currentTime = 0;
     ui.area.innerHTML = '';
 
-    // 当たり表示
-    ui.result.className = 'game-result win';
+    // 当たり表示（派手演出：ファンファーレ＋紙吹雪＋バイブ）
+    playWinFanfare(true);
+    launchWinEffects(true);
+    ui.result.className = 'game-result win win-big';
     ui.result.innerHTML = '当たり！🎊';
     ui.sub.innerHTML = '<div style="color:#2dd4bf;font-size:13px;margin-bottom:8px;">' + nowStr() + '</div>'
       + '<div style="color:#7fa3ad;font-size:12px;">スクショを撮ってね 📸</div>';
@@ -654,6 +721,8 @@ function showLotteryAmida(ui, onNext, winnerName) {
           ui.sub.textContent = '履歴に記録中...';
           await pushWin({ date: new Date().toISOString(), name: winnerName, prize, prizeLabel, game: gameLabel });
           setTimeout(() => {
+            playWinFanfare(false);
+            launchWinEffects(false);
             ui.area.innerHTML = '';
             ui.result.innerHTML = '<span style="font-size:56px;">' + prize + '</span>';
             ui.sub.innerHTML = '<div style="color:#2dd4bf;font-size:18px;font-weight:700;margin-bottom:8px;">' + prizeLabel + '</div>'
@@ -789,6 +858,7 @@ function runGames(tickets, name, onDone) {
     };
     unlockAudio(zawaAudio);
     unlockAudio(bgmAudio);
+    unlockAudioCtx();
     ui.actionBtn.classList.add('hidden');
     ui.sub.textContent = '';
 
