@@ -129,6 +129,14 @@
 
 
 
+
+  /* JACKPOT TEXT */
+  .jackpot-wrap { text-align: center; padding: 26px 0 8px; }
+  .jackpot-text { font-size: 58px; font-weight: 900; letter-spacing: 2px; color: #ffd166; text-shadow: 0 0 18px rgba(255,209,102,.65), 0 4px 0 #b8860b, 0 8px 24px rgba(0,0,0,.6); }
+  .jackpot-char { display: inline-block; opacity: 0; animation: jackpotIn .45s cubic-bezier(.2,2.6,.4,1) forwards; }
+  @keyframes jackpotIn { 0% { opacity: 0; transform: scale(3.4) rotate(-10deg); } 60% { opacity: 1; transform: scale(0.92) rotate(2deg); } 100% { opacity: 1; transform: scale(1) rotate(0deg); } }
+  .game-box.impact { animation: impactShake .45s ease-out; }
+  @keyframes impactShake { 0% { transform: translate(0,0); } 20% { transform: translate(-7px,4px); } 40% { transform: translate(6px,-4px); } 60% { transform: translate(-4px,-3px); } 80% { transform: translate(3px,2px); } 100% { transform: translate(0,0); } }
   /* GAME QUALITY UP */
   .slot-reel.stopping { animation: reelStop .38s cubic-bezier(.2,2.2,.4,1) both; }
   @keyframes reelStop { 0% { transform: translateY(-14px) scale(1.12); } 60% { transform: translateY(3px) scale(0.97); } 100% { transform: translateY(0) scale(1); } }
@@ -438,19 +446,28 @@ function playWinFanfare(big){
       const o=ctx.createOscillator(), g=ctx.createGain();
       o.type='square'; o.frequency.value=f;
       const st=t0+i*0.11, en=st+0.22;
-      g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(0.16,st+0.02); g.gain.exponentialRampToValueAtTime(0.0001,en);
+      g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(0.24,st+0.02); g.gain.exponentialRampToValueAtTime(0.0001,en);
       o.connect(g); g.connect(ctx.destination); o.start(st); o.stop(en+0.05);
     });
     const endT=t0+notes.length*0.11;
     [523.25,659.25,783.99,1046.5].forEach(f=>{
       const o=ctx.createOscillator(), g=ctx.createGain();
       o.type='triangle'; o.frequency.value=f;
-      g.gain.setValueAtTime(0.0001,endT); g.gain.exponentialRampToValueAtTime(0.12,endT+0.03); g.gain.exponentialRampToValueAtTime(0.0001,endT+(big?0.9:0.5));
+      g.gain.setValueAtTime(0.0001,endT); g.gain.exponentialRampToValueAtTime(0.18,endT+0.03); g.gain.exponentialRampToValueAtTime(0.0001,endT+(big?0.9:0.5));
       o.connect(g); g.connect(ctx.destination); o.start(endT); o.stop(endT+1);
     });
   }catch(_){}
 }
 
+function playBoom(){
+  unlockAudioCtx(); if(!_audioCtx) return;
+  try{ const ctx=_audioCtx, t=ctx.currentTime;
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.type='sine'; o.frequency.setValueAtTime(130,t); o.frequency.exponentialRampToValueAtTime(30,t+0.5);
+    g.gain.setValueAtTime(0.6,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.55);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t+0.6);
+  }catch(_){}
+}
 function playTick(freq){
   unlockAudioCtx(); if(!_audioCtx) return;
   try{ const ctx=_audioCtx, t=ctx.currentTime;
@@ -572,39 +589,32 @@ function showWinResult(name, onNext) {
   const ui = getUI();
   ui.actionBtn.classList.add('hidden');
   ui.nextBtn.classList.add('hidden');
-  // 全ボタン無効化
   document.querySelectorAll('.game-overlay button').forEach(b => { b.disabled = true; });
 
-  // BGM
+  // 音だけ（動画なし・音量アップ）
   const bgm = document.getElementById('bgm-audio');
-  bgm.currentTime = 0; bgm.loop = true;
-  bgm.play().catch(()=>{});
+  try { bgm.currentTime = 0; bgm.loop = true; bgm.volume = 1.0; bgm.play().catch(()=>{}); } catch(_){}
+  playBoom();
+  launchWinEffects(true);
 
-  // 動画
+  // 「大当たり！！」がドドーーーンと出る
   ui.area.innerHTML = '';
   ui.result.textContent = '';
   ui.sub.textContent = '';
-  const video = document.createElement('video');
-  video.src = 'win.mov';
-  video.autoplay = true;
-  video.playsInline = true;
-  video.style.cssText = 'width:100%;max-width:340px;border-radius:12px;';
-  ui.area.appendChild(video);
+  const chars = '大当たり！！'.split('');
+  ui.area.innerHTML = '<div class="jackpot-wrap"><div class="jackpot-text">'
+    + chars.map((c,i) => '<span class="jackpot-char" style="animation-delay:' + (i*0.1) + 's">' + c + '</span>').join('')
+    + '</div></div>';
+  setTimeout(() => { const box = document.querySelector('.game-box'); if (box) { box.classList.remove('impact'); void box.offsetWidth; box.classList.add('impact'); } playBoom(); }, 420);
 
-  video.onended = () => showResult();
-  video.onerror = () => showResult();
-
-  // 動画再生失敗またはタイムアウト時のフォールバック
-  const fallbackTimer = setTimeout(() => showResult(), 4000);
+  const fallbackTimer = setTimeout(() => showResult(), 2300);
 
   let resultShown = false;
   function showResult() {
     if (resultShown) return;
     resultShown = true;
     clearTimeout(fallbackTimer);
-    video.onended = null;
-    video.onerror = null;
-    bgm.pause(); bgm.currentTime = 0;
+    try { bgm.pause(); bgm.currentTime = 0; } catch(_){}
     ui.area.innerHTML = '';
 
     // 当たり表示（派手演出：ファンファーレ＋紙吹雪＋バイブ）
