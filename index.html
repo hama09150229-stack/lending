@@ -132,6 +132,28 @@
 
 
 
+
+  /* HIGH&LOW + CHINCHIRO */
+  .hl-card { width: 92px; height: 128px; border-radius: 12px; background: #f4f7fa; color: #14232e; position: relative; box-shadow: 0 10px 26px rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
+  .hl-card .rank { font-size: 44px; font-weight: 900; line-height: 1; }
+  .hl-card .suit { position: absolute; font-size: 20px; }
+  .hl-card .suit.tl { top: 8px; left: 10px; } .hl-card .suit.br { bottom: 8px; right: 10px; transform: rotate(180deg); }
+  .hl-card .suit.center { font-size: 40px; position: static; margin-top: 30px; }
+  .hl-card.red { color: #d33f49; }
+  .hl-card.back { background: repeating-linear-gradient(45deg, #122539 0 10px, #0e1a2b 10px 20px); border: 3px solid #2dd4bf; }
+  .hl-flip { animation: hlFlip .55s ease; }
+  @keyframes hlFlip { 0% { transform: rotateY(0) scale(1); } 45% { transform: rotateY(88deg) scale(1.06); } 100% { transform: rotateY(0) scale(1); } }
+  .hl-btn { flex: 1; padding: 16px 0; border-radius: 12px; border: 2px solid #2dd4bf; background: #122539; color: #eaf4f4; font-size: 17px; font-weight: 800; cursor: pointer; }
+  .hl-btn:active { background: #2dd4bf; color: #0e1a2b; }
+  .hl-streak { font-size: 15px; font-weight: 800; color: #ffd166; letter-spacing: 2px; min-height: 22px; text-align: center; }
+  .dice { width: 64px; height: 64px; background: #f4f7fa; border-radius: 14px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); padding: 9px; box-sizing: border-box; box-shadow: 0 8px 20px rgba(0,0,0,.5); transition: transform .45s cubic-bezier(.2,2,.4,1), box-shadow .45s; }
+  .dice .pip { width: 11px; height: 11px; border-radius: 50%; background: #14232e; align-self: center; justify-self: center; }
+  .dice .pip.red { background: #d33f49; width: 15px; height: 15px; }
+  .dice.rolling { animation: diceTumble .16s linear infinite; }
+  @keyframes diceTumble { 0% { transform: rotate(-9deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-7px); } 100% { transform: rotate(-6deg) translateY(1px); } }
+  .dice.zoom { transform: scale(2.15); box-shadow: 0 0 44px rgba(45,212,191,.8); z-index: 8; position: relative; }
+  .dice.stop-bounce { animation: reelStop .38s cubic-bezier(.2,2.2,.4,1) both; }
+  .role-banner { font-size: 30px; font-weight: 900; color: #ffd166; text-align: center; letter-spacing: 3px; animation: winPop .6s cubic-bezier(.2,2.4,.4,1) both; text-shadow: 0 0 22px rgba(255,209,102,.6); min-height: 40px; }
   /* IMAGE GAME PIECES */
   .slot-reel { padding: 6px; }
   .slot-img { width: 62px; height: 62px; border-radius: 12px; display: block; object-fit: cover; }
@@ -371,7 +393,7 @@ const GAS_URL = 'https://script.google.com/macros/s/AKfycbymVBoynA2hlpr2lVYxJtsg
 const GAME_UNIT = 2000;
 const WIN_PROB = 0.03;
 const SLOT_EMOJIS = ['🍋','🍊','🍇','🔔','💎','❌','🍒','⭐'];
-const GAMES = ['slot','amida','wheel','janken'];
+const GAMES = ['slot','amida','wheel','janken','highlow','chinchiro'];
 
 let cache = [], historyCache = [], loginCache = [], winCache = [], ticketUsageCache = [];
 let WIN_PROB_RUNTIME = 0.03;
@@ -644,8 +666,11 @@ function showWinResult(name, onNext) {
     ui.sub.innerHTML = '<div style="color:#2dd4bf;font-size:13px;margin-bottom:8px;">' + nowStr() + '</div>'
       + '<div style="color:#7fa3ad;font-size:12px;">スクショを撮ってね 📸</div>';
 
-    // 1.5秒後に抽選あみだくじ表示
-    setTimeout(() => showLotteryAmida(ui, onNext, name), 1500);
+    // 1.5秒後に景品表示（チンチロ等は役で景品が決まるので直接、他は抽選あみだ）
+    setTimeout(() => {
+      if (window._directPrize) { const dp = window._directPrize; window._directPrize = null; showDirectPrize(ui, onNext, name, dp); }
+      else showLotteryAmida(ui, onNext, name);
+    }, 1500);
   };
 }
 
@@ -813,7 +838,7 @@ function showLotteryAmida(ui, onNext, winnerName) {
           });
           const prize = goals[col];
           const prizeLabel = prize === '🚬' ? 'タバコ' : prize === '🥦' ? 'ブロッコリー' : 'ペン';
-          const gameLabel = window._lastGameType === 'slot' ? 'スロット' : window._lastGameType === 'amida' ? 'あみだ' : window._lastGameType === 'wheel' ? 'ルーレット' : window._lastGameType === 'janken' ? 'ジャンケン' : '';
+          const gameLabel = window._lastGameType === 'slot' ? 'スロット' : window._lastGameType === 'amida' ? 'あみだ' : window._lastGameType === 'wheel' ? 'ルーレット' : window._lastGameType === 'janken' ? 'ジャンケン' : window._lastGameType === 'highlow' ? 'ハイ＆ロー' : window._lastGameType === 'chinchiro' ? 'チンチロ' : '';
           pushWin({ date: new Date().toISOString(), name: winnerName, prize, prizeLabel, game: gameLabel });
           setTimeout(() => {
             playWinFanfare(false);
@@ -841,6 +866,194 @@ function showLoseResult(onNext) {
   ui.result.textContent = 'ハズレ';
   ui.sub.textContent = '';
   showNextBtn(onNext);
+}
+
+// ── 景品ダイレクト表示（チンチロ用） ──
+function showDirectPrize(ui, onNext, winnerName, dp) {
+  const PRIZE_IMG = { '🚬': 'prize-tabako.webp', '🥦': 'prize-broccoli.webp', '✒️': 'prize-pen.webp' };
+  const gameLabel = window._lastGameType === 'chinchiro' ? 'チンチロ' : window._lastGameType === 'highlow' ? 'ハイ＆ロー' : '';
+  pushWin({ date: new Date().toISOString(), name: winnerName, prize: dp.prize, prizeLabel: dp.prizeLabel, game: gameLabel });
+  ui.result.textContent = '';
+  ui.sub.textContent = '';
+  ui.actionBtn.classList.add('hidden');
+  ui.nextBtn.classList.add('hidden');
+  ui.area.innerHTML = '<div style="text-align:center;">'
+    + '<div class="role-banner">' + dp.role + '</div>'
+    + '<img class="prize-img-big" src="' + PRIZE_IMG[dp.prize] + '" alt="" style="margin-top:10px;">'
+    + '<div style="color:#2dd4bf;font-size:18px;font-weight:700;margin-top:12px;">' + dp.prizeLabel + '</div>'
+    + '<div style="color:#2dd4bf;font-size:13px;margin-top:6px;">' + nowStr() + '</div>'
+    + '<div style="color:#7fa3ad;font-size:12px;margin-top:4px;">スクショを撮ってね 📸</div></div>';
+  playWinFanfare(false);
+  launchWinEffects(false);
+  document.querySelectorAll('.game-overlay button').forEach(b => { b.disabled = false; });
+  showNextBtn(onNext);
+}
+
+// ── ハイ＆ロー（3連勝で当たり／最初の2回は当たりやすく調整） ──
+function launchHighLow(won, onResult) {
+  const ui = getUI();
+  ui.actionBtn.classList.add('hidden');
+  ui.nextBtn.classList.add('hidden');
+  const SUITS = [['♠','#14232e'],['♥','#d33f49'],['♦','#d33f49'],['♣','#14232e']];
+  const rankLabel = v => v === 14 ? 'A' : v === 13 ? 'K' : v === 12 ? 'Q' : v === 11 ? 'J' : String(v);
+  const randSuit = () => SUITS[Math.floor(Math.random() * SUITS.length)];
+  function cardHTML(v, suit, back) {
+    if (back) return '<div class="hl-card back"></div>';
+    const red = suit[1] === '#d33f49' ? ' red' : '';
+    return '<div class="hl-card' + red + '"><span class="suit tl">' + suit[0] + '</span><div><div class="rank">' + rankLabel(v) + '</div><div class="suit center">' + suit[0] + '</div></div><span class="suit br">' + suit[0] + '</span></div>';
+  }
+  // 最初の2回は当てやすいよう、真ん中寄りの数字から始める
+  let cur = 4 + Math.floor(Math.random() * 7); // 4..10
+  let curSuit = randSuit();
+  let streak = 0;
+  let busy = false;
+
+  ui.area.innerHTML = '<div style="width:100%;max-width:320px;">'
+    + '<div class="hl-streak" id="hl-streak">3連勝で当たり！</div>'
+    + '<div style="display:flex;justify-content:center;align-items:center;gap:18px;margin:14px 0;">'
+    + '<div id="hl-cur">' + cardHTML(cur, curSuit, false) + '</div>'
+    + '<div style="font-size:20px;color:#2a4a66;font-weight:900;">VS</div>'
+    + '<div id="hl-next">' + cardHTML(0, null, true) + '</div></div>'
+    + '<div style="display:flex;gap:10px;"><button class="hl-btn" id="hl-high">▲ HIGH<br><span style="font-size:11px;font-weight:400;">次は大きい</span></button>'
+    + '<button class="hl-btn" id="hl-low">▼ LOW<br><span style="font-size:11px;font-weight:400;">次は小さい</span></button></div></div>';
+  ui.sub.textContent = '次のカードは今より大きい？小さい？';
+
+  function dealNext(choice) {
+    if (busy) return;
+    busy = true;
+    document.getElementById('hl-high').disabled = true;
+    document.getElementById('hl-low').disabled = true;
+    // 結果の決定：3回目（streak2）は設定確率どおり、1〜2回目は85%で当たる側を出す
+    let correct;
+    if (streak >= 2) correct = won;
+    else correct = Math.random() < 0.85;
+    // 当たる側／外れる側から次の数字を選ぶ（同数は負け扱いなので避ける）
+    const highSide = [], lowSide = [];
+    for (let v = 2; v <= 14; v++) { if (v > cur) highSide.push(v); else if (v < cur) lowSide.push(v); }
+    let pool;
+    if (choice === 'high') pool = correct ? highSide : lowSide;
+    else pool = correct ? lowSide : highSide;
+    if (!pool || pool.length === 0) pool = correct ? lowSide.concat(highSide) : [cur === 14 ? 2 : 14];
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    const nextSuit = randSuit();
+    const nextEl = document.getElementById('hl-next');
+    // めくる演出：タメ→フリップ
+    if (streak >= 2) { ui.sub.textContent = '運命の1枚…'; playTick(600); }
+    setTimeout(() => {
+      nextEl.innerHTML = cardHTML(next, nextSuit, false);
+      nextEl.firstChild.classList.add('hl-flip');
+      playThud();
+      const isCorrect = (choice === 'high' && next > cur) || (choice === 'low' && next < cur);
+      setTimeout(() => {
+        if (isCorrect) {
+          streak++;
+          playWinFanfare(false);
+          document.getElementById('hl-streak').textContent = streak >= 3 ? '3連勝！！' : streak + '連勝！ あと' + (3 - streak) + '回';
+          ui.sub.textContent = streak >= 3 ? '' : 'その調子！次は？';
+          if (streak >= 3) { setTimeout(() => onResult(true), 800); return; }
+          cur = next; curSuit = nextSuit;
+          document.getElementById('hl-cur').innerHTML = cardHTML(cur, curSuit, false);
+          nextEl.innerHTML = cardHTML(0, null, true);
+          document.getElementById('hl-high').disabled = false;
+          document.getElementById('hl-low').disabled = false;
+          busy = false;
+        } else {
+          ui.sub.textContent = 'ハズレ…';
+          document.getElementById('hl-streak').textContent = streak + '連勝でストップ';
+          nextEl.firstChild.style.filter = 'grayscale(0.8) brightness(0.7)';
+          setTimeout(() => onResult(false), 900);
+        }
+      }, 620);
+    }, streak >= 2 ? 900 : 350);
+  }
+  document.getElementById('hl-high').onclick = () => dealNext('high');
+  document.getElementById('hl-low').onclick = () => dealNext('low');
+}
+
+// ── チンチロ（役で景品／確率は他ゲームと同じ設定） ──
+function launchChinchiro(won, onResult) {
+  const ui = getUI();
+  ui.actionBtn.classList.add('hidden');
+  ui.nextBtn.classList.add('hidden');
+  // 役と景品：ピンゾロ→タバコ／ゾロ目→ブロッコリー／シゴロ→ペン
+  let finalDice, role = '', dp = null;
+  if (won) {
+    const r = Math.random();
+    if (r < 0.15) { finalDice = [1,1,1]; role = 'ピンゾロ'; dp = { prize: '🚬', prizeLabel: 'タバコ', role: '🎉 ピンゾロ' }; }
+    else if (r < 0.50) { const k = 2 + Math.floor(Math.random() * 5); finalDice = [k,k,k]; role = 'ゾロ目'; dp = { prize: '🥦', prizeLabel: 'ブロッコリー', role: '🎉 ' + k + 'のゾロ目' }; }
+    else { finalDice = [4,5,6]; role = 'シゴロ'; dp = { prize: '✒️', prizeLabel: 'ペン', role: '🎉 シゴロ' }; }
+  } else {
+    if (Math.random() < 0.5) { finalDice = [1,2,3]; role = 'ヒフミ'; }
+    else { const combos = [[1,3,5],[2,4,6],[1,4,6],[2,3,6],[1,3,4],[2,5,6]]; finalDice = combos[Math.floor(Math.random() * combos.length)]; role = '役なし'; }
+  }
+  const shuffled = [...finalDice].sort(() => Math.random() - 0.5);
+  const PIPS = { 1: [4], 2: [0,8], 3: [0,4,8], 4: [0,2,6,8], 5: [0,2,4,6,8], 6: [0,2,3,5,6,8] };
+  function diceHTML(v) {
+    let cells = '';
+    for (let i = 0; i < 9; i++) cells += PIPS[v].includes(i) ? '<div class="pip' + (v === 1 ? ' red' : '') + '"></div>' : '<div></div>';
+    return cells;
+  }
+  ui.area.innerHTML = '<div style="width:100%;max-width:320px;">'
+    + '<div class="role-banner" id="cc-role" style="min-height:40px;"></div>'
+    + '<div style="display:flex;justify-content:center;gap:14px;margin:16px 0;" id="cc-dice">'
+    + [0,1,2].map(i => '<div class="dice rolling" id="cc-d' + i + '">' + diceHTML(1 + Math.floor(Math.random() * 6)) + '</div>').join('')
+    + '</div>'
+    + '<div style="text-align:center;color:#7fa3ad;font-size:12px;" id="cc-sub">サイコロを振った！</div></div>';
+  ui.sub.textContent = '役が出れば景品ゲット';
+
+  const diceEls = [0,1,2].map(i => document.getElementById('cc-d' + i));
+  const cyclers = diceEls.map((el, i) => setInterval(() => { el.innerHTML = diceHTML(1 + Math.floor(Math.random() * 6)); if (i < 2) playTick(1000 + Math.random() * 400); }, 70));
+  const stopDie = (i, delay, cb) => setTimeout(() => {
+    clearInterval(cyclers[i]);
+    diceEls[i].innerHTML = diceHTML(shuffled[i]);
+    diceEls[i].classList.remove('rolling');
+    diceEls[i].classList.add('stop-bounce');
+    playThud();
+    if (cb) cb();
+  }, delay);
+
+  stopDie(0, 750, () => {
+    stopDie(1, 650, () => {
+      // 最後の1目：アップ＋スローでハラハラ
+      const last = diceEls[2];
+      document.getElementById('cc-sub').textContent = '最後の1目…';
+      last.classList.add('zoom');
+      playTick(500);
+      let interval = 70;
+      const slowCycle = () => {
+        last.innerHTML = diceHTML(1 + Math.floor(Math.random() * 6));
+        playTick(Math.max(300, 900 - interval * 1.6));
+        interval *= 1.45;
+        if (interval < 620) slowTimer = setTimeout(slowCycle, interval);
+        else {
+          clearInterval(cyclers[2]);
+          last.innerHTML = diceHTML(shuffled[2]);
+          last.classList.remove('rolling');
+          playBoom();
+          setTimeout(() => {
+            last.classList.remove('zoom');
+            last.classList.add('stop-bounce');
+            const roleEl = document.getElementById('cc-role');
+            if (won) {
+              roleEl.textContent = dp.role;
+              window._directPrize = dp;
+              playWinFanfare(false);
+              launchWinEffects(false);
+              document.getElementById('cc-sub').textContent = '景品ゲット！';
+              setTimeout(() => onResult(true), 1100);
+            } else {
+              roleEl.textContent = role;
+              roleEl.style.color = '#7fa3ad';
+              roleEl.style.textShadow = 'none';
+              document.getElementById('cc-sub').textContent = '残念…';
+              setTimeout(() => onResult(false), 1100);
+            }
+          }, 500);
+        }
+      };
+      let slowTimer = setTimeout(slowCycle, 120);
+    });
+  });
 }
 
 // ── ゲーム起動 ──
@@ -1007,7 +1220,7 @@ function runGames(tickets, name, onDone) {
 
 function launchGame(type, won, name, onDone) {
   window._lastGameType = type;
-  const label = type === 'slot' ? '🎰 SLOT' : type === 'amida' ? '🪜 あみだくじ' : type === 'wheel' ? '🎡 ROULETTE' : '✊ ジャンケン';
+  const label = type === 'slot' ? '🎰 SLOT' : type === 'amida' ? '🪜 あみだくじ' : type === 'wheel' ? '🎡 ROULETTE' : type === 'highlow' ? '🃏 HIGH & LOW' : type === 'chinchiro' ? '🎲 チンチロ' : '✊ ジャンケン';
   resetUI(label);
   _launchGameInner(type, won, name, onDone);
 }
@@ -1027,6 +1240,8 @@ function _launchGameInner(type, won, name, onDone) {
   if (type === 'slot') launchSlot(won, onResult);
   else if (type === 'amida') launchAmida(won, onResult);
   else if (type === 'wheel') launchWheel(won, onResult);
+  else if (type === 'highlow') launchHighLow(won, onResult);
+  else if (type === 'chinchiro') launchChinchiro(won, onResult);
   else launchJanken(won, onResult);
 }
 
