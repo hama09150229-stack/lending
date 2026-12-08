@@ -133,6 +133,13 @@
 
 
 
+
+  .hl-squeeze { position: relative; width: 92px; height: 128px; touch-action: none; cursor: grab; }
+  .hl-squeeze .hl-face { position: absolute; inset: 0; }
+  .hl-squeeze .hl-backcard { position: absolute; inset: 0; border-radius: 12px; background: repeating-linear-gradient(45deg, #122539 0 10px, #0e1a2b 10px 20px); border: 3px solid #2dd4bf; box-shadow: 0 10px 26px rgba(0,0,0,.5); will-change: transform, opacity; }
+  .hl-squeeze.tremble { animation: jkShake .1s linear infinite alternate; }
+  .hl-progress { height: 6px; background: #122539; border-radius: 99px; overflow: hidden; margin-top: 12px; }
+  .hl-progress > div { height: 100%; width: 0%; background: linear-gradient(90deg, #2dd4bf, #ffd166); transition: width .08s linear; }
   /* HIGH&LOW + CHINCHIRO */
   .hl-card { width: 92px; height: 128px; border-radius: 12px; background: #f4f7fa; color: #14232e; position: relative; box-shadow: 0 10px 26px rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
   .hl-card .rank { font-size: 44px; font-weight: 900; line-height: 1; }
@@ -897,74 +904,121 @@ function launchHighLow(won, onResult) {
   const SUITS = [['♠','#14232e'],['♥','#d33f49'],['♦','#d33f49'],['♣','#14232e']];
   const rankLabel = v => v === 14 ? 'A' : v === 13 ? 'K' : v === 12 ? 'Q' : v === 11 ? 'J' : String(v);
   const randSuit = () => SUITS[Math.floor(Math.random() * SUITS.length)];
-  function cardHTML(v, suit, back) {
-    if (back) return '<div class="hl-card back"></div>';
+  function cardHTML(v, suit) {
     const red = suit[1] === '#d33f49' ? ' red' : '';
     return '<div class="hl-card' + red + '"><span class="suit tl">' + suit[0] + '</span><div><div class="rank">' + rankLabel(v) + '</div><div class="suit center">' + suit[0] + '</div></div><span class="suit br">' + suit[0] + '</span></div>';
   }
-  // 最初の2回は当てやすいよう、真ん中寄りの数字から始める
-  let cur = 4 + Math.floor(Math.random() * 7); // 4..10
+  let cur = 4 + Math.floor(Math.random() * 7);
   let curSuit = randSuit();
   let streak = 0;
   let busy = false;
 
   ui.area.innerHTML = '<div style="width:100%;max-width:320px;">'
     + '<div class="hl-streak" id="hl-streak">3連勝で当たり！</div>'
-    + '<div style="display:flex;justify-content:center;align-items:center;gap:18px;margin:14px 0;">'
-    + '<div id="hl-cur">' + cardHTML(cur, curSuit, false) + '</div>'
-    + '<div style="font-size:20px;color:#2a4a66;font-weight:900;">VS</div>'
-    + '<div id="hl-next">' + cardHTML(0, null, true) + '</div></div>'
-    + '<div style="display:flex;gap:10px;"><button class="hl-btn" id="hl-high">▲ HIGH<br><span style="font-size:11px;font-weight:400;">次は大きい</span></button>'
+    + '<div style="display:flex;justify-content:center;align-items:flex-start;gap:18px;margin:14px 0;">'
+    + '<div id="hl-cur">' + cardHTML(cur, curSuit) + '</div>'
+    + '<div style="font-size:20px;color:#2a4a66;font-weight:900;padding-top:50px;">VS</div>'
+    + '<div id="hl-next"><div class="hl-card back"></div></div></div>'
+    + '<div id="hl-squeeze-ui"></div>'
+    + '<div style="display:flex;gap:10px;" id="hl-btns"><button class="hl-btn" id="hl-high">▲ HIGH<br><span style="font-size:11px;font-weight:400;">次は大きい</span></button>'
     + '<button class="hl-btn" id="hl-low">▼ LOW<br><span style="font-size:11px;font-weight:400;">次は小さい</span></button></div></div>';
   ui.sub.textContent = '次のカードは今より大きい？小さい？';
 
   function dealNext(choice) {
     if (busy) return;
     busy = true;
-    document.getElementById('hl-high').disabled = true;
-    document.getElementById('hl-low').disabled = true;
-    // 結果の決定：3回目（streak2）は設定確率どおり、1〜2回目は85%で当たる側を出す
+    document.getElementById('hl-btns').style.display = 'none';
+    // 結果決定：3回目は設定確率、1〜2回目は85%当たる側
     let correct;
     if (streak >= 2) correct = won;
     else correct = Math.random() < 0.85;
-    // 当たる側／外れる側から次の数字を選ぶ（同数は負け扱いなので避ける）
     const highSide = [], lowSide = [];
     for (let v = 2; v <= 14; v++) { if (v > cur) highSide.push(v); else if (v < cur) lowSide.push(v); }
-    let pool;
-    if (choice === 'high') pool = correct ? highSide : lowSide;
-    else pool = correct ? lowSide : highSide;
-    if (!pool || pool.length === 0) pool = correct ? lowSide.concat(highSide) : [cur === 14 ? 2 : 14];
+    let pool = choice === 'high' ? (correct ? highSide : lowSide) : (correct ? lowSide : highSide);
+    if (!pool || pool.length === 0) pool = [cur === 14 ? 2 : 14];
     const next = pool[Math.floor(Math.random() * pool.length)];
     const nextSuit = randSuit();
+    const isCorrect = (choice === 'high' && next > cur) || (choice === 'low' && next < cur);
+
+    // ── 絞りステージ ──
+    const need = streak >= 2 ? 360 : 180; // 3枚目は長く絞る
     const nextEl = document.getElementById('hl-next');
-    // めくる演出：タメ→フリップ
-    if (streak >= 2) { ui.sub.textContent = '運命の1枚…'; playTick(600); }
-    setTimeout(() => {
-      nextEl.innerHTML = cardHTML(next, nextSuit, false);
-      nextEl.firstChild.classList.add('hl-flip');
+    nextEl.innerHTML = '<div class="hl-squeeze" id="hl-sq"><div class="hl-face">' + cardHTML(next, nextSuit) + '</div><div class="hl-backcard" id="hl-back"></div></div>';
+    const sqUI = document.getElementById('hl-squeeze-ui');
+    sqUI.innerHTML = '<div style="text-align:center;color:#ffd166;font-size:13px;font-weight:700;">カードをなぞって絞れ！（縦・横・斜めOK）</div><div class="hl-progress"><div id="hl-bar"></div></div>';
+    ui.sub.textContent = streak >= 2 ? '運命の1枚…ゆっくり絞れ' : '絞ってめくれ！';
+    const sq = document.getElementById('hl-sq');
+    const back = document.getElementById('hl-back');
+    const bar = document.getElementById('hl-bar');
+    let progress = 0, dragging = false, startX = 0, startY = 0, baseProgress = 0, downTime = 0, lastTickBand = 0, done = false;
+
+    function applyProgress() {
+      // ドラッグ方向に裏カードがずれてめくれていく
+      const ang = lastAngle;
+      const dx = Math.cos(ang) * progress * 105;
+      const dy = Math.sin(ang) * progress * 105;
+      back.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + (progress * 24 * (dx >= 0 ? 1 : -1)) + 'deg)';
+      back.style.opacity = String(1 - progress * 0.55);
+      bar.style.width = (progress * 100) + '%';
+      const band = Math.floor(progress * 6);
+      if (band > lastTickBand) { lastTickBand = band; playTick(500 + band * 130); if (streak >= 2 && band >= 3) playThud(); }
+      if (streak >= 2 && progress > 0.55 && progress < 0.97) sq.classList.add('tremble'); else sq.classList.remove('tremble');
+    }
+    let lastAngle = -Math.PI / 2;
+    function complete() {
+      if (done) return;
+      done = true;
+      sq.classList.remove('tremble');
+      back.style.transition = 'transform .3s ease-in, opacity .3s ease-in';
+      back.style.transform = 'translate(' + (Math.cos(lastAngle) * 190) + 'px,' + (Math.sin(lastAngle) * 190) + 'px) rotate(38deg)';
+      back.style.opacity = '0';
       playThud();
-      const isCorrect = (choice === 'high' && next > cur) || (choice === 'low' && next < cur);
-      setTimeout(() => {
-        if (isCorrect) {
-          streak++;
-          playWinFanfare(false);
-          document.getElementById('hl-streak').textContent = streak >= 3 ? '3連勝！！' : streak + '連勝！ あと' + (3 - streak) + '回';
-          ui.sub.textContent = streak >= 3 ? '' : 'その調子！次は？';
-          if (streak >= 3) { setTimeout(() => onResult(true), 800); return; }
-          cur = next; curSuit = nextSuit;
-          document.getElementById('hl-cur').innerHTML = cardHTML(cur, curSuit, false);
-          nextEl.innerHTML = cardHTML(0, null, true);
-          document.getElementById('hl-high').disabled = false;
-          document.getElementById('hl-low').disabled = false;
-          busy = false;
-        } else {
-          ui.sub.textContent = 'ハズレ…';
-          document.getElementById('hl-streak').textContent = streak + '連勝でストップ';
-          nextEl.firstChild.style.filter = 'grayscale(0.8) brightness(0.7)';
-          setTimeout(() => onResult(false), 900);
-        }
-      }, 620);
-    }, streak >= 2 ? 900 : 350);
+      setTimeout(() => judge(), 330);
+    }
+    function judge() {
+      sqUI.innerHTML = '';
+      if (isCorrect) {
+        streak++;
+        playWinFanfare(false);
+        document.getElementById('hl-streak').textContent = streak >= 3 ? '3連勝！！' : streak + '連勝！ あと' + (3 - streak) + '回';
+        ui.sub.textContent = streak >= 3 ? '' : 'その調子！次は？';
+        if (streak >= 3) { setTimeout(() => onResult(true), 800); return; }
+        cur = next; curSuit = nextSuit;
+        document.getElementById('hl-cur').innerHTML = cardHTML(cur, curSuit);
+        nextEl.innerHTML = '<div class="hl-card back"></div>';
+        document.getElementById('hl-btns').style.display = 'flex';
+        busy = false;
+      } else {
+        ui.sub.textContent = 'ハズレ…';
+        document.getElementById('hl-streak').textContent = streak + '連勝でストップ';
+        const face = nextEl.querySelector('.hl-card');
+        if (face) face.style.filter = 'grayscale(0.8) brightness(0.7)';
+        setTimeout(() => onResult(false), 900);
+      }
+    }
+    sq.addEventListener('pointerdown', e => {
+      dragging = true; downTime = Date.now();
+      startX = e.clientX; startY = e.clientY; baseProgress = progress;
+      sq.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    sq.addEventListener('pointermove', e => {
+      if (!dragging || done) return;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 4) lastAngle = Math.atan2(dy, dx);
+      progress = Math.min(1, baseProgress + dist / need);
+      applyProgress();
+      if (progress >= 0.97) complete();
+    });
+    sq.addEventListener('pointerup', e => {
+      if (!dragging) return;
+      dragging = false;
+      const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+      // タップ（ほぼ動かさず短時間）＝一気にめくる
+      if (dist < 8 && Date.now() - downTime < 260) complete();
+    });
+    sq.addEventListener('pointercancel', () => { dragging = false; });
   }
   document.getElementById('hl-high').onclick = () => dealNext('high');
   document.getElementById('hl-low').onclick = () => dealNext('low');
